@@ -43,15 +43,25 @@ function stepUpState(req) {
 
 function requireStepUp(req, res, next) {
   if (!req.oidc.isAuthenticated()) {
-    return res.oidc.login({ returnTo: '/transfer' });
+    return res.oidc.login({ returnTo: req.path });
   }
   const s = stepUpState(req);
-  if (s.ok) return next();
+  const justReturned = req.method === 'GET' && req.query.stepup === 'attempted';
 
-  // We already bounced through /authorize with acr_values and still don't have a fresh MFA
-  // claim => the tenant isn't doing its half (Action not deployed/bound?). Fail closed
-  // and say why, instead of looping forever.
-  if (req.method === 'GET' && req.query.stepup === 'attempted') {
+  if (s.ok) {
+    // Drop the one-shot ?stepup=attempted marker from the address bar, so a later reload
+    // (after the window expires) re-challenges instead of hitting the fail-closed branch below.
+    if (justReturned) return res.redirect(req.path);
+    return next();
+  }
+
+  // We bounced through /authorize with acr_values moments ago and still don't have a fresh
+  // MFA claim => the tenant isn't doing its half (Action not deployed/bound?). Fail closed
+  // and say why, instead of looping forever. "Moments ago" = the ID token was just issued;
+  // an old token means this is a stale reload of the URL, so fall through and step up again.
+  const iat = Number((req.oidc.idTokenClaims || {}).iat);
+  const tokenIsFresh = Number.isFinite(iat) && Math.floor(Date.now() / 1000) - iat <= 60;
+  if (justReturned && tokenIsFresh) {
     return res
       .status(403)
       .send(
@@ -68,7 +78,7 @@ function requireStepUp(req, res, next) {
   // Step-up: new /authorize request asking for MFA. Auth0 reuses the SSO session (no password
   // or passkey prompt) and the Action adds the MFA challenge.
   return res.oidc.login({
-    returnTo: '/transfer?stepup=attempted',
+    returnTo: `${req.path}?stepup=attempted`, // back to whichever page asked
     authorizationParams: { acr_values: MFA_ACR },
   });
 }
