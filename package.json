@@ -1,0 +1,21 @@
+{
+  "name": "auth0-stepup-exercise",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Two SSO-linked Auth0 web apps (passkey or password) with MFA step-up, plus bonuses: native step-up app and an external user store.",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "setup:tenant": "node tenant/setup.mjs",
+    "baseline": "node apps/baseline/server.js",
+    "sensitive": "node apps/sensitive/server.js",
+    "store": "node user-store/server.js",
+    "store:seed": "node user-store/seed.js",
+    "test": "node --test test/*.test.js test/*.test.mjs",
+    "check": "node --check tenant/setup.mjs && node --check tenant/step-up-mfa.action.js && node --check apps/baseline/server.js && node --check apps/sensitive/server.js && node --check user-store/server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-openid-connect": "^2.17.1"
+  }
+}
