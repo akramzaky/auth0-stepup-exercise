@@ -87,7 +87,7 @@ Bonus runs: external store `USER_STORE=external npm run setup:tenant` after `npm
 | ↳ `setup.mjs` end to end against a **mock** Management API: default / external / external-import modes, idempotency, binding preservation, https enforcement, rate-limit retry, missing scope (7) | ✅ (validates my script's logic, **not** Auth0's real schema) |
 | ↳ Real custom-DB script files against the real user-store API (8) | ✅ |
 | Web apps boot; unauthenticated `/transfer` serves nothing and starts a login | ✅ (dummy issuer) |
-| `setup:tenant` against a real tenant | ⬜ **not yet run** |
+| `setup:tenant` against a real tenant (default user store) | ✅ runs clean, settings read back and checked |
 | Passkey/password login, SSO, step-up with OTP and WebAuthn on a real tenant | ⬜ **not yet run** |
 | Custom DB connection on a real tenant via tunnel; MFA step-up for an external user | ⬜ **not yet run** |
 | Native app on a simulator/device (JSX not compiled or run here) | ⬜ **not yet run** |

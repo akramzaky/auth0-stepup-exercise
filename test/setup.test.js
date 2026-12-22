@@ -88,6 +88,7 @@ test('default mode: configures everything, preserves other bindings, writes env 
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.deepEqual(m.db.prompts, { universal_login_experience: 'new', identifier_first: true });
     assert.equal(m.db.clients.length, 3, 'baseline, sensitive, native');
+    assert.ok(m.db.clients.every((c) => c.jwt_configuration?.alg === 'RS256'), 'ID tokens signed with RS256');
     const conn = m.db.conns[0];
     assert.equal(conn.options.authentication_methods.passkey.enabled, true);
     assert.equal(conn.options.authentication_methods.password.enabled, true);

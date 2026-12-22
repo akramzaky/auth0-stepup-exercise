@@ -147,6 +147,7 @@ async function upsertClient(name, baseUrl) {
     allowed_origins: [baseUrl],
     grant_types: ['authorization_code'],
     oidc_conformant: true,
+    jwt_configuration: { alg: 'RS256' }, // clients created by API default to HS256, which the SDKs reject
   };
   const existing = (await api('GET', `/clients?fields=client_id,name&include_fields=true&per_page=100`)).find(
     (c) => c.name === name
@@ -176,6 +177,7 @@ async function upsertNativeClient() {
     grant_types: ['authorization_code', 'refresh_token'],
     token_endpoint_auth_method: 'none', // public client: PKCE, no secret
     oidc_conformant: true,
+    jwt_configuration: { alg: 'RS256' }, // clients created by API default to HS256, which the SDKs reject
   };
   const existing = (await api('GET', `/clients?fields=client_id,name&include_fields=true&per_page=100`)).find((c) => c.name === name);
   const client = existing ? await api('PATCH', `/clients/${existing.client_id}`, desired) : await api('POST', '/clients', desired);
