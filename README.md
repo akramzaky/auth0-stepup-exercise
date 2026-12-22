@@ -70,11 +70,12 @@ Bonus runs: external store `USER_STORE=external npm run setup:tenant` after `npm
 
 ## Where and how I used AI tools
 
-> **Edit this section to match what you actually did before submitting.** This is a draft of the facts as built.
+I used Claude (Claude Code) throughout this exercise.
 
-- **Claude** (via Claude Code) generated the first draft of the apps, the Action, the tenant setup script, the user store, the native app, the tests and the docs, working from the exercise brief.
-- It looked up the current Auth0 docs for passkey prerequisites (Identifier First, password kept enabled, `authentication_methods` on the connection), the step-up pattern (`acr_values`, `event.transaction.acr_values`, `amr`), and Action APIs, then I reviewed and ran the result.
-- AI did not replace verification: logic is unit-tested and the tenant script is tested against a mock, but the end-to-end flows must be exercised by hand on a real tenant (see status below).
+- **What AI did:** It wrote the first draft of the apps, the Auth0 Action, the setup script, the tests and the docs. It also helped me diagnose errors, wrote most of the fixes, and explained the concepts as I went.
+- **What I did:** I created and configured the Auth0 tenant, ran the setup, and tested the flows by hand: password, passkey, SSO, step-up and the failure cases. With AI's guidance, I also changed the Sensitive App so users only see their own transfers, and checked it with two accounts.
+- **What real testing caught:** The automated tests passed against a mock, but the real tenant showed problems they had missed. The setup script was missing two permissions (403). My first login also failed because the ID token was signed with HS256 and the app expected RS256. Both are fixed.
+- **What I learned:** How SSO works through Auth0's session, why `amr` alone isn't enough for step-up without a timestamp, and why the app has to check the token itself instead of trusting the redirect.
 
 ## Verification status
 
