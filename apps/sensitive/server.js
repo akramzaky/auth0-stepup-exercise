@@ -142,7 +142,7 @@ app.get('/transfer', requireStepUp, (req, res) => {
          <button>Send</button>
        </form>
        <h3>Submitted (demo only, nothing moves)</h3>
-       <ul>${transfers.map((t) => `<li>${esc(t.at)}: $${esc(t.amount)} to ${esc(t.to)}</li>`).join('') || '<li>none</li>'}</ul>`
+       <ul>${transfers.filter((t) => t.user === req.oidc.user.sub).map((t) => `<li>${esc(t.at)}: $${esc(t.amount)} to ${esc(t.to)}</li>`).join('') || '<li>none</li>'}</ul>`
     )
   );
 });
@@ -151,7 +151,7 @@ app.get('/transfer', requireStepUp, (req, res) => {
 app.post('/transfer', requireStepUp, (req, res) => {
   const amount = Number(req.body.amount);
   if (!Number.isFinite(amount) || amount <= 0) return res.status(400).send('Invalid amount');
-  transfers.push({ at: new Date().toISOString(), to: String(req.body.to).slice(0, 40), amount: amount.toFixed(2) });
+  transfers.push({ user: req.oidc.user.sub, at: new Date().toISOString(), to: String(req.body.to).slice(0, 40), amount: amount.toFixed(2) });
   res.redirect('/transfer');
 });
 
