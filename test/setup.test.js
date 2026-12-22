@@ -20,6 +20,11 @@ function mockAuth0() {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { calls.push(`${req.method} ${req.path}`); next(); });
+  // Set db.rateLimit = { path, times } to answer 429 that many times for one path.
+  app.use((req, res, next) => {
+    if (db.rateLimit?.path === req.path && db.rateLimit.times-- > 0) return res.status(429).json({ statusCode: 429, errorCode: 'too_many_requests' });
+    next();
+  });
   app.post('/oauth/token', (_q, r) => r.json({ access_token: 'tok' }));
   app.patch('/api/v2/prompts', (q, r) => { db.prompts = q.body; r.json(q.body); });
   app.get('/api/v2/clients', (_q, r) => r.json(db.clients));
@@ -129,5 +134,16 @@ test('external mode refuses a non-https store URL', async () => {
     const r = await runSetup(origin, { USER_STORE: 'external', USER_STORE_PUBLIC_URL: 'http://localhost:4000', USER_STORE_API_KEY: 'k'.repeat(40) });
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /https/);
+  });
+});
+
+test('rate limited (429): waits, retries the same call and finishes', async () => {
+  await withMock(async (m, origin) => {
+    m.db.rateLimit = { path: '/api/v2/connections/con_default', times: 2 };
+    const r = await runSetup(origin);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(r.stdout.match(/rate limit reached/g).length, 2);
+    assert.equal(m.db.conns[0].options.authentication_methods.passkey.enabled, true);
+    assert.equal(m.db.actions[0].deployed, true);
   });
 });

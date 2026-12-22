@@ -90,12 +90,30 @@ async function getToken() {
   return token;
 }
 
+// Free/trial tenants allow only a few Management API calls per second, and this script makes
+// dozens. On 429 (Too Many Requests), wait and try the same call again instead of giving up.
+const MAX_RETRIES = 6;
+function retryDelayMs(res, attempt) {
+  const after = Number(res.headers.get('retry-after') ?? NaN); // seconds to wait
+  const reset = Number(res.headers.get('x-ratelimit-reset') ?? NaN); // unix time the limit resets
+  const hinted = Number.isFinite(after) ? after * 1000 : Number.isFinite(reset) ? reset * 1000 - Date.now() : 0;
+  const backoff = 500 * 2 ** attempt; // 0.5s, 1s, 2s, ... if Auth0 gives no usable hint
+  return Math.min(Math.max(hinted, backoff), 30_000);
+}
+
 async function api(method, path, body, { allow = [] } = {}) {
-  const res = await fetch(`${ORIGIN}/api/v2${path}`, {
-    method,
-    headers: { authorization: `Bearer ${await getToken()}`, 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res;
+  for (let attempt = 0; ; attempt++) {
+    res = await fetch(`${ORIGIN}/api/v2${path}`, {
+      method,
+      headers: { authorization: `Bearer ${await getToken()}`, 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (res.status !== 429 || attempt >= MAX_RETRIES) break;
+    const ms = retryDelayMs(res, attempt);
+    console.log(`… Auth0 rate limit reached, waiting ${(ms / 1000).toFixed(1)}s`);
+    await new Promise((r) => setTimeout(r, ms));
+  }
   const text = await res.text();
   const data = text ? safeJson(text) : null;
   if (!res.ok && !allow.includes(res.status)) {
