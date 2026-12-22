@@ -88,7 +88,9 @@ Bonus runs: external store `USER_STORE=external npm run setup:tenant` after `npm
 | ↳ Real custom-DB script files against the real user-store API (8) | ✅ |
 | Web apps boot; unauthenticated `/transfer` serves nothing and starts a login | ✅ (dummy issuer) |
 | `setup:tenant` against a real tenant (default user store) | ✅ runs clean, settings read back and checked |
-| Passkey/password login, SSO, step-up with OTP and WebAuthn on a real tenant | ⬜ **not yet run** |
+| Password login, passkey login, SSO and step-up with OTP on a real tenant | ✅ run by hand (Safari, macOS) |
+| Failure paths on a real tenant: expired step-up re-challenges, wrong OTP refused, direct URL to `/transfer` challenged, Action unbound → app refuses (403) | ✅ run by hand |
+| Step-up with WebAuthn (security key / platform) on a real tenant | ⬜ **not yet run** |
 | Custom DB connection on a real tenant via tunnel; MFA step-up for an external user | ⬜ **not yet run** |
 | Native app on a simulator/device (JSX not compiled or run here) | ⬜ **not yet run** |
 
