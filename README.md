@@ -20,7 +20,7 @@ cp tenant/.env.example tenant/.env      # add tenant domain + a Management API M
 npm run setup:tenant                    # idempotent: configures the tenant, writes apps/*/.env
 npm run baseline                        # terminal 1
 npm run sensitive                       # terminal 2
-npm test                                # 26 tests: Action logic, native predicate, setup script vs mock API, user store + scripts
+npm test                                # 27 tests: Action logic, native predicate, setup script vs mock API, user store + scripts
 ```
 
 Bonus runs: external store `USER_STORE=external npm run setup:tenant` after `npm run store` + a tunnel; native app `cd apps/native && npm install && npx expo run:ios`. Details in [`docs/BUILD_GUIDE.md`](docs/BUILD_GUIDE.md) sections 11-12.
@@ -81,10 +81,10 @@ Bonus runs: external store `USER_STORE=external npm run setup:tenant` after `npm
 | Item | Status |
 |---|---|
 | Syntax check of all scripts (`npm run check`) | ✅ |
-| `npm test`: 26 tests | ✅ all pass |
+| `npm test`: 27 tests | ✅ all pass |
 | ↳ Action decision logic (6) | ✅ |
 | ↳ Native step-up predicate + Action constants in sync (6) | ✅ |
-| ↳ `setup.mjs` end to end against a **mock** Management API: default / external / external-import modes, idempotency, binding preservation, https enforcement, rate-limit retry (6) | ✅ (validates my script's logic, **not** Auth0's real schema) |
+| ↳ `setup.mjs` end to end against a **mock** Management API: default / external / external-import modes, idempotency, binding preservation, https enforcement, rate-limit retry, missing scope (7) | ✅ (validates my script's logic, **not** Auth0's real schema) |
 | ↳ Real custom-DB script files against the real user-store API (8) | ✅ |
 | Web apps boot; unauthenticated `/transfer` serves nothing and starts a login | ✅ (dummy issuer) |
 | `setup:tenant` against a real tenant | ⬜ **not yet run** |

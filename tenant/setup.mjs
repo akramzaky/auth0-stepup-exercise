@@ -69,6 +69,7 @@ function die(msg) {
   process.exit(1);
 }
 const log = (m) => console.log(`✔ ${m}`);
+let incomplete = false; // set when a step only warned, so the last line doesn't claim success
 
 // ---- Management API plumbing -------------------------------------------------------
 let token = AUTH0_MGMT_TOKEN;
@@ -183,40 +184,53 @@ async function upsertNativeClient() {
 }
 
 // ---- 3. Database connections --------------------------------------------------------
+// PATCH replaces `options` as a whole, so we must read the current ones first. Without the
+// read:connections_options scope Auth0 silently leaves them out; stop rather than wipe them.
+async function getConnection(id) {
+  const full = await api('GET', `/connections/${id}`);
+  if (!full.options) throw new Error('Auth0 did not return the connection options. Add the scopes read:connections_options and update:connections_options to the M2M app.');
+  return full;
+}
+
+// Turn a connection on or off for our apps. This has its own endpoint: Auth0 retired the
+// `enabled_clients` field on PATCH /connections/{id} in July 2026. Only the apps listed here
+// change; any other app on the connection keeps its setting.
+async function setConnectionClients(connectionId, clientIds, status) {
+  await api('PATCH', `/connections/${connectionId}/clients`, clientIds.map((client_id) => ({ client_id, status })));
+}
+
 // Default (Auth0-hosted) store: password + passkey. When USER_STORE != default, the apps are
 // *removed* from this connection so the only way in is the external store.
 async function configureDefaultConnection(clientIds, active) {
   const list = await api('GET', `/connections?strategy=auth0&name=${encodeURIComponent(DB_CONNECTION_NAME)}`);
   const conn = list?.[0];
   if (!conn) die(`Database connection "${DB_CONNECTION_NAME}" not found`);
-  const full = await api('GET', `/connections/${conn.id}`);
 
-  const body = {};
-  if (active) {
-    // PATCH on `options` replaces the whole object, so merge into what's there.
-    body.options = {
-      ...full.options,
-      requires_username: false, // passkey prerequisite: usernames not required
-      authentication_methods: {
-        ...(full.options?.authentication_methods || {}),
-        password: { enabled: true },
-        passkey: { enabled: true },
-      },
-      passkey_options: {
-        ...(full.options?.passkey_options || {}),
-        challenge_ui: 'both', // passkey button + browser autofill
-        progressive_enrollment_enabled: true, // offer a passkey after a password login
-        local_enrollment_enabled: true,
-      },
-    };
-    body.enabled_clients = [...new Set([...(full.enabled_clients || []), ...clientIds])];
-  } else {
-    body.enabled_clients = (full.enabled_clients || []).filter((id) => !clientIds.includes(id));
-  }
   try {
-    await api('PATCH', `/connections/${conn.id}`, body);
+    if (active) {
+      const full = await getConnection(conn.id);
+      // PATCH on `options` replaces the whole object, so merge into what's there.
+      const options = {
+        ...full.options,
+        requires_username: false, // passkey prerequisite: usernames not required
+        authentication_methods: {
+          ...(full.options?.authentication_methods || {}),
+          password: { enabled: true },
+          passkey: { enabled: true },
+        },
+        passkey_options: {
+          ...(full.options?.passkey_options || {}),
+          challenge_ui: 'both', // passkey button + browser autofill
+          progressive_enrollment_enabled: true, // offer a passkey after a password login
+          local_enrollment_enabled: true,
+        },
+      };
+      await api('PATCH', `/connections/${conn.id}`, { options });
+    }
+    await setConnectionClients(conn.id, clientIds, active);
     log(active ? `Connection "${DB_CONNECTION_NAME}": password + passkey enabled, apps enabled` : `Connection "${DB_CONNECTION_NAME}": apps disabled (external store in use)`);
   } catch (e) {
+    incomplete = true;
     console.warn(`! Could not update connection automatically:\n  ${e.message}`);
     console.warn(
       '  Do it by hand: Dashboard > Authentication > Database > ' +
@@ -252,14 +266,15 @@ async function configureExternalConnection(clientIds, importMode) {
   };
   const existing = (await api('GET', `/connections?strategy=auth0&name=${encodeURIComponent(EXTERNAL_CONNECTION_NAME)}`))?.[0];
   if (existing) {
-    const full = await api('GET', `/connections/${existing.id}`);
+    const full = await getConnection(existing.id);
     await api('PATCH', `/connections/${existing.id}`, {
       options: { ...full.options, ...options },
-      enabled_clients: [...new Set([...(full.enabled_clients || []), ...clientIds])],
     });
+    await setConnectionClients(existing.id, clientIds, true);
     log(`Updated custom DB connection "${EXTERNAL_CONNECTION_NAME}" (import ${importMode ? 'ON' : 'OFF'})`);
   } else {
-    await api('POST', '/connections', { name: EXTERNAL_CONNECTION_NAME, strategy: 'auth0', enabled_clients: clientIds, options });
+    const created = await api('POST', '/connections', { name: EXTERNAL_CONNECTION_NAME, strategy: 'auth0', options });
+    await setConnectionClients(created.id, clientIds, true);
     log(`Created custom DB connection "${EXTERNAL_CONNECTION_NAME}" (import ${importMode ? 'ON' : 'OFF'})`);
   }
 }
@@ -396,6 +411,7 @@ try {
     log('Wrote apps/native/.env');
   }
   console.log(`\nUser store mode: ${USER_STORE}`);
+  if (incomplete) die('Finished, but one step above (marked !) did not work. Fix it and run this again.');
   console.log('Done. Start the apps:\n  npm run baseline\n  npm run sensitive\n  (native) cd apps/native && npm install && npx expo run:ios   # or run:android\n');
 } catch (e) {
   die(e.message);

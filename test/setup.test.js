@@ -32,8 +32,20 @@ function mockAuth0() {
   app.get('/api/v2/clients/:id', (q, r) => r.json(db.clients.find((c) => c.client_id === q.params.id)));
   app.patch('/api/v2/clients/:id', (q, r) => { const c = db.clients.find((x) => x.client_id === q.params.id); Object.assign(c, q.body); r.json(c); });
   app.get('/api/v2/connections', (q, r) => r.json(db.conns.filter((c) => c.name === q.query.name)));
-  app.get('/api/v2/connections/:id', (q, r) => r.json(db.conns.find((c) => c.id === q.params.id)));
-  app.patch('/api/v2/connections/:id', (q, r) => { const c = db.conns.find((x) => x.id === q.params.id); Object.assign(c, q.body); r.json(c); });
+  app.get('/api/v2/connections/:id', (q, r) => {
+    const { options, ...rest } = db.conns.find((c) => c.id === q.params.id);
+    r.json(db.hideOptions ? rest : { ...rest, options }); // Auth0 omits options without the scope
+  });
+  app.patch('/api/v2/connections/:id/clients', (q, r) => {
+    const c = db.conns.find((x) => x.id === q.params.id);
+    const ids = new Set(c.enabled_clients || []);
+    for (const { client_id, status } of q.body) status ? ids.add(client_id) : ids.delete(client_id);
+    c.enabled_clients = [...ids]; r.status(204).end();
+  });
+  app.patch('/api/v2/connections/:id', (q, r) => {
+    // Real Auth0 rejects this retired field; the mock must too.
+    if ('enabled_clients' in q.body) return r.status(400).json({ errorCode: 'invalid_body', message: 'Additional properties not allowed: enabled_clients' });
+    const c = db.conns.find((x) => x.id === q.params.id); Object.assign(c, q.body); r.json(c); });
   app.post('/api/v2/connections', (q, r) => { const c = { id: `con_${++n}`, ...q.body }; db.conns.push(c); r.json(c); });
   app.put('/api/v2/guardian/factors/:name', (q, r) => { db.factors[q.params.name] = q.body.enabled; r.json(q.body); });
   app.put('/api/v2/guardian/policies', (q, r) => { db.policies = q.body; r.json(q.body); });
@@ -145,5 +157,15 @@ test('rate limited (429): waits, retries the same call and finishes', async () =
     assert.equal(r.stdout.match(/rate limit reached/g).length, 2);
     assert.equal(m.db.conns[0].options.authentication_methods.passkey.enabled, true);
     assert.equal(m.db.actions[0].deployed, true);
+  });
+});
+
+test('missing connections_options scope: leaves existing options alone and reports failure', async () => {
+  await withMock(async (m, origin) => {
+    m.db.hideOptions = true;
+    const r = await runSetup(origin);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /read:connections_options/);
+    assert.deepEqual(m.db.conns[0].options, { brute_force_protection: true });
   });
 });
