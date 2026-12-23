@@ -217,7 +217,7 @@ Decisions worth being able to defend:
 5. **The gated operation:** "Approve $250 payment". The app decodes the ID token, runs `stepUpState` (the same rule as the web app, in `stepUp.js`, unit-tested), and if not satisfied calls `authorize` again with `additionalParameters: { acr_values: MFA_ACR }`.
 6. **Prove it:** log in (password or passkey, no MFA) → tap Approve → system browser opens, **no password prompt**, MFA challenge → app shows "Payment approved" with a countdown → tap again within 5 min → no prompt.
 
-**Be upfront about the limitation:** the client-side check is a UX gate. Anything can be skipped on a device the attacker controls. The authoritative enforcement belongs on the API that moves money, which should require an access token carrying the MFA assurance (e.g., via an `acr`/`amr`-bearing token, or a short-lived scope granted only after step-up). Not built here; described in the README.
+**Be upfront about the limitation:** the client-side check is a UX gate. Anything can be skipped on a device the attacker controls. The authoritative enforcement belongs on the API that moves money, which should require an access token carrying the MFA assurance (e.g., via an `acr`/`amr`-bearing token, or a short-lived scope granted only after step-up). Not built here; listed in the README under production.
 
 ## 13. Troubleshooting
 
@@ -244,3 +244,40 @@ Decisions worth being able to defend:
 6. README with decisions (5 min, written as you go).
 
 Skip: bonuses, tests, setup script. Keep: the decision log.
+
+## 15. Technical notes
+
+**Choices not covered in the README**
+
+- **`acr_values` + Action vs. `max_age`.** `max_age` / `auth_time` is the OIDC-native way to ask for a recent login, but it forces the *first* factor again (password or passkey). Step-up only needs a second factor.
+- **`api.multifactor.enable('any')` vs. `api.authentication.challengeWith*` / `enrollWith*`.** `enable('any')` is the documented step-up pattern and handles enrollment, but the user picks from all enabled factors. `challengeWith*` lets the Action choose the factor, at the cost of writing the enrolled / not-enrolled branches yourself.
+- **Server-side sessions vs. a single-page app.** Authorization Code flow with a confidential client keeps tokens out of the browser.
+- **Setup script vs. Terraform or the Deploy CLI.** The script has no dependencies and is readable in one file. Terraform would be the production choice.
+- **Hardening left out on purpose:** CSRF tokens (relies on the SDK's `SameSite=Lax` cookie), rate limiting, persistent storage for transfers, CSP, and audit logging of step-up events.
+
+**Enrolling Touch ID as a second factor**
+
+Auth0 did not offer Touch ID enrollment by itself during testing. It was enrolled with a temporary Action placed before `step-up-mfa`, after turning on Security → Multi-factor Auth → "Customize MFA Factors using Actions":
+
+```js
+api.authentication.challengeWith({ type: 'otp' });            // prove an existing factor first
+api.authentication.enrollWith({ type: 'webauthn-platform' }); // then add Touch ID
+```
+
+The temporary Action was removed afterwards and is not part of this repo.
+
+**What the 27 automated tests cover**
+
+| Area | Tests |
+|---|---|
+| Action decision logic | 6 |
+| Native step-up check, and constants in sync with the Action | 6 |
+| `setup.mjs` against a **mock** Management API: user store modes, re-runs, keeping other Actions bound, https enforcement, rate-limit retry, missing scope | 7 |
+| Custom database scripts against the real user-store API | 8 |
+
+The mock checks the script's own logic, not Auth0's real schema. The default setup was also run on a real tenant, and its settings were read back and checked.
+
+**Still unconfirmed**
+
+- The passkey option names (`passkey_options.challenge_ui`, `progressive_enrollment_enabled`, `local_enrollment_enabled`) come from Terraform and Management API discussions, not a published schema page. The real tenant accepted them and returned the same values.
+- The React Native SDK's `authorize` signature differs between major versions, so the native app passes `customScheme` in both positions. It hasn't been run on a device.

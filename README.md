@@ -1,123 +1,149 @@
-# Auth0 take-home: two SSO apps + MFA step-up
+# Auth0 step-up exercise
 
-Two web apps on one Auth0 tenant. Users sign in with a **passkey or a password**, SSO carries them between the apps, and one operation in the Sensitive App (**"Transfer funds"**) demands a **fresh MFA challenge** even though the user already has a live session.
+Two web apps share one login. Users sign in once with a **passkey or a password**. Moving between the apps needs no second login, but **transferring funds always needs a recent second factor**, even for someone already signed in.
 
-| | Baseline App | Sensitive App |
-|---|---|---|
-| URL | http://localhost:3000 | http://localhost:3001 |
-| Login | passkey or password | passkey or password (SSO, no second prompt) |
-| Step-up | none | `/transfer` (GET and POST) |
+## At a glance
 
-The code for bonuses **A (native step-up app)** and **B (external user store)** is written, but neither has been run on a device or real tenant yet; see below.
+| What the brief asked for | Result |
+|---|---|
+| Sign in with a passkey or a password | ✅ Works on a real Auth0 tenant |
+| Single sign-on (SSO) between the two apps | ✅ Works in both directions |
+| Step-up for one sensitive operation, no email factor | ✅ Works with an authenticator app and with Touch ID |
+| Bonus A: native app | 🟡 Code written, not run on a device |
+| Bonus B: external user store | 🟡 Code written, not run on a real tenant |
 
-**Docs:** [`docs/BUILD_GUIDE.md`](docs/BUILD_GUIDE.md) (step-by-step build + approach)
+**The sensitive operation is "Transfer funds".** I chose it because everyone understands why you should prove it's you before money moves. The transfer is simulated.
 
-## Quick start
+## How it works for the user
 
-```bash
-npm install
-cp tenant/.env.example tenant/.env      # add tenant domain + a Management API M2M app (scopes listed in the file)
-npm run setup:tenant                    # idempotent: configures the tenant, writes apps/*/.env
-npm run baseline                        # terminal 1
-npm run sensitive                       # terminal 2
-npm test                                # 27 tests: Action logic, native predicate, setup script vs mock API, user store + scripts
-```
+1. They sign in to the **Baseline App** with a passkey or a password.
+2. They open the **Sensitive App** and are already signed in.
+3. They click **Transfer funds**. Auth0 asks for a second factor, but not for their password or passkey again.
+4. They can make transfers for the next 5 minutes (the default, set in one place). After that, they're asked again.
 
-Bonus runs: external store `USER_STORE=external npm run setup:tenant` after `npm run store` + a tunnel; native app `cd apps/native && npm install && npx expo run:ios`. Details in [`docs/BUILD_GUIDE.md`](docs/BUILD_GUIDE.md) sections 11-12.
+## Key decisions
 
-`npm run setup:tenant` is the "tenant configuration" deliverable. It is a plain Management API script with no dependencies, so every call is readable in one file (`tenant/setup.mjs`). The Action source is `tenant/step-up-mfa.action.js`.
+### 1. Ask for a second factor only when it matters
+- **Chose:** the app requests MFA for the transfer only. An Auth0 Action handles that request.
+- **Instead of:** requiring MFA at every login.
+- **Why:** it puts the friction where the risk is. Everyday sign-in stays quick.
+- **Trade-off:** each sensitive operation has to be protected on purpose.
 
-**Manual alternative** (if you'd rather click): Dashboard → create two Regular Web Apps (callback `<url>/callback`, logout URL `<url>`, web origin `<url>`) → Authentication → Database → enable *Passkey* and keep *Password*, enable both apps → Authentication → Multi-factor Auth: enable One-time Password and WebAuthn, disable Email/SMS/Push/Duo, set policy to **Never** → Actions → create `step-up-mfa` from `tenant/step-up-mfa.action.js`, add secret `STEP_UP_MAX_AGE_SECONDS=300`, deploy, drag into the Login flow → Branding → Universal Login: New experience, Identifier First.
+### 2. Make the proof expire
+- **Chose:** a 5-minute limit, checked by both Auth0 and the app.
+- **Instead of:** accepting any second factor used during the session.
+- **Why:** Auth0's token says that MFA happened, but not when. Without a time limit, one check could unlock transfers for the whole session.
+- **Trade-off:** I had to add a signed timestamp to the token, and people are asked more often.
 
-## What I built, and the key decisions
+### 3. If anything is unclear, refuse
+- **Chose:** the app checks the signed token itself, both when the page opens and when the transfer is submitted.
+- **Instead of:** trusting that the user came back from Auth0.
+- **Why:** when I removed the Auth0 Action as a test, the app refused the transfer instead of letting it through.
+- **Trade-off:** if Auth0 is set up wrongly, real users are blocked too.
 
-**1. Passkey *or* password as first factor.** One database connection with both authentication methods enabled. Passkeys on Auth0 require Universal Login (new) with **Identifier First**, so the setup script turns that on. Progressive enrollment is on: a user who logs in with a password is offered a passkey afterwards, which is how people end up with one in practice.
+### 4. Treat a passkey as sign-in, not as step-up
+- **Chose:** passkey users still complete a second factor before a transfer.
+- **Instead of:** letting a passkey login count for both.
+- **Why:** the brief asks for a step-up even in an active session, and this is Auth0's default.
+- **Trade-off:** passkeys are already strong, so this may be too much friction for low-risk actions. I'd want to test that with users.
 
-**2. SSO.** Nothing custom. Both apps are separate Auth0 applications in the same tenant, so the Auth0 session cookie on the tenant domain provides SSO. Opening the other app triggers an `/authorize` that Auth0 answers silently. Each app needs its own session-cookie name (`baselineSession` / `sensitiveSession`) because both run on `localhost`, and cookies aren't port-scoped; with the default name they would overwrite each other's session.
+### 5. Offer strong factors, with a fallback
+- **Chose:** authenticator app codes, Touch ID and security keys.
+- **Instead of:** SMS, push or email. The brief rules out email, and SMS is weaker and needs a phone provider.
+- **Why:** Touch ID and security keys resist phishing, and codes work on almost any phone.
+- **Trade-off:** the user picks the factor. For large payments, I'd have the policy choose.
 
-**3. Step-up: how it works end to end.**
+## What building it taught me
 
-1. User hits `/transfer`. The app inspects its session's ID token claims. It needs `amr` to contain `mfa` **and** a custom claim `last_mfa_at` within the last 5 minutes.
-2. If not satisfied, it starts a new `/authorize` with `acr_values=http://schemas.openid.net/pape/policies/2007/06/multi-factor` (the standard step-up signal). The user is *not* asked for a password or passkey again, since the SSO session is reused.
-3. The post-login Action sees that `acr_values`, checks `event.authentication.methods` for a recent `mfa` entry, and if none, calls `api.multifactor.enable('any', { allowRememberBrowser: false })`.
-4. The user completes OTP or WebAuthn (or enrolls first, if they have no factor). Auth0 issues a new ID token with `amr: ["mfa"]` and our `last_mfa_at` claim. The app verifies the signed token, stores it in the session, and returns the user to `/transfer`.
-5. The POST is gated by the same check. Hiding the page isn't a control; the operation is.
+1. **Turning a factor on doesn't mean people will use it.** Touch ID was enabled, but Auth0 never offered it to me during testing. I had to trigger the setup with a temporary Action. If users aren't offered a factor, they can't adopt it.
+2. **"MFA happened" isn't enough.** For a sensitive operation, *when* it happened matters just as much.
+3. **Passkeys and a fully external user store conflict.** Auth0 needs a copy of the user before it can offer passkeys. Choosing between them is a product decision, not only a technical one.
 
-**4. What "sensitive" means here:** initiating an outbound funds transfer (simulated, nothing moves). It was chosen because "re-prove it's you right before money moves" is the canonical step-up case and it makes the demo obvious.
+## What I'd do for production
 
-**5. Factors:** OTP (authenticator app) and WebAuthn (security key + platform authenticator/Touch ID/Windows Hello). Email is off as required. SMS is off because it needs a telephony provider and is the weakest option anyway. Push and Duo are off to keep the demo self-contained.
+**First: security**
+- Tie each approval to one payment: this amount, to this person.
+- Enforce the check in the API that moves the money, not only in the web app.
+- Require a phishing-resistant factor for large transfers.
 
-## Trade-offs considered
+**Next: user experience**
+- Offer second-factor setup before people need it, not in the middle of a payment.
+- Design account recovery for lost devices.
+- Keep the form filled in when someone has to step up again.
 
-- **Action + `acr_values` vs. tenant-wide "Always require MFA".** Always-on MFA challenges everyone at every login, which would break the Baseline App requirement. The Action makes MFA a *request from the app*, so the step-up is scoped to the operation, not the login.
-- **Where the freshness rule lives.** `amr` says MFA happened *sometime in this session*, with no timestamp. Without a freshness check, one step-up would unlock the sensitive screen for the entire SSO session (days). I add a signed `last_mfa_at` claim from the Action and enforce the window in both places: the Action re-challenges if the last MFA is older than the window, and the app rejects a token whose claim is too old. `max_age` / `auth_time` is the OIDC-native alternative, but `max_age` forces *primary* re-authentication (password/passkey again), which is heavier than the "just prove MFA" experience wanted here.
-- **`api.multifactor.enable('any')` vs. `api.authentication.challengeWithAny/enrollWith`.** `enable('any')` is the documented step-up pattern and handles enrollment for you, but the user picks from all enabled factors. `challengeWith*` lets the Action choose the factor (e.g., require WebAuthn for high-value transfers), at the cost of writing the enrolled/not-enrolled branching yourself. I took the simpler one and would move to `challengeWith*` if product wanted to dictate the factor.
-- **`allowRememberBrowser: false`.** "Remember this browser for 30 days" would silently satisfy MFA and defeat step-up, so it is off for this path.
-- **Server-side session app + `express-openid-connect`.** Authorization-code flow with a confidential client; tokens never reach the browser. An SPA would have worked but would complicate the "is this check trustworthy?" story for no gain here.
-- **Fail closed, not loop.** If we come back from a step-up round trip still unsatisfied (e.g., the Action isn't bound), `/transfer?stepup=attempted` returns a 403 explaining why instead of redirecting forever.
-- **Management API script vs. Terraform / Deploy CLI.** Chosen for zero dependencies and readability in a walkthrough. Terraform would be my production choice (see below).
+**Then: operations**
+- Manage the tenant with Terraform, with separate development and production environments.
+- Automate the browser tests, including passkeys.
+- Sign users out of every app at once.
 
-## What I'd do differently with more time / for production
+**What I'd measure:** step-up completion rate, where people drop off when setting up a factor, and how often they need account recovery.
 
-- **Infra as code:** Terraform (`auth0` provider) or Deploy CLI in a pipeline with a dev → prod promotion. Keep secrets out of `.env`.
-- **Bind the step-up to the operation, not just the session.** Today any operation in the window rides one MFA. For money movement I'd want per-transaction binding (OAuth Rich Authorization Requests / transaction signing) so approval is for *this* amount and payee, and I'd put the check in an API (access-token `acr`/scope) rather than only in the web app.
-- **Let policy choose the factor** (`challengeWith*`), require phishing-resistant WebAuthn above a value threshold, and offer a recovery path (recovery codes, support-assisted reset with its own risk controls).
-- **Preserve form state across the step-up round trip** (today a failed POST bounces to a blank form).
-- **Logout:** logging out of one app ends the Auth0 session, but the other app's local session lives until it expires. Production would use OIDC Back-Channel Logout.
-- **Tests:** Playwright with a CDP *virtual authenticator* to automate passkey and WebAuthn step-up end to end. The Action's decision logic already has unit tests (`npm test`).
-- **Hardening deliberately skipped (not graded):** CSRF tokens (relying on the SDK's `SameSite=Lax` cookie), rate limiting, persistent store for transfers, CSP, structured audit logging of step-up events, monitoring on MFA failure rates.
-- **Product questions I'd want answered before building this for real:** should passkey login count as a strong factor and skip step-up in some contexts (Auth0 supports skipping MFA after a passkey via an Action, but the default is to still require it)? What's the right freshness window per operation? What are the enrollment-drop-off numbers when step-up is the first time someone sees MFA?
+**Questions I'd want answered first:** How long should approval last for each type of operation? Should a passkey be enough for low-value ones?
+
+## Bonus items
+
+I wrote code for both and tested parts of it automatically. **I haven't run either one end to end.**
+
+- **A. Native app** (`apps/native`): a React Native app that asks for step-up before "Approve $250 payment". It uses the same Auth0 Action as the web apps.
+- **B. External user store** (`user-store`, `tenant/custom-db`): keeps users in a database I control and connects it to Auth0. One mode stores users only in my database, without passkeys. The other supports passkeys, but Auth0 keeps a copy of each user.
 
 ## Where and how I used AI tools
 
 I used Claude (Claude Code) throughout this exercise.
 
-- **What AI did:** It wrote the first draft of the apps, the Auth0 Action, the setup script, the tests and the docs. It also helped me diagnose errors, wrote most of the fixes, and explained the concepts as I went.
-- **What I did:** I created and configured the Auth0 tenant, ran the setup, and tested the flows by hand: password, passkey, SSO, step-up and the failure cases. With AI's guidance, I also changed the Sensitive App so users only see their own transfers, and checked it with two accounts.
-- **What real testing caught:** The automated tests passed against a mock, but the real tenant showed problems they had missed. The setup script was missing two permissions (403). My first login also failed because the ID token was signed with HS256 and the app expected RS256. Both are fixed.
-- **What I learned:** How SSO works through Auth0's session, why `amr` alone isn't enough for step-up without a timestamp, and why the app has to check the token itself instead of trusting the redirect.
+- **What AI did:** It wrote the first draft of the apps, the Auth0 Action, the setup script, the tests and the docs, including this README. It also helped me diagnose errors, wrote most of the fixes, and explained the concepts as I went.
+- **What I did:** I created and configured the Auth0 tenant, ran the setup, and tested the flows by hand. With AI's guidance, I also changed the Sensitive App so users only see their own transfers, and checked it with two accounts.
+- **What real testing caught:** The automated tests passed, but the real tenant showed two problems they had missed. The setup script needed two more permissions, and Auth0 signed tokens with a different method (HS256) from the one the app expected (RS256). Both are fixed.
 
-## Verification status
+## What was tested
 
-| Item | Status |
+**On a real Auth0 tenant, by hand (Safari on a Mac)**
+- Password login, passkey login, and SSO in both directions
+- Step-up with an authenticator app and with Touch ID
+- An expired step-up, a wrong code, and opening the transfer link directly: each one was challenged or refused
+- Auth0 Action removed: the app refused the transfer
+
+**Automatically**
+- 27 tests cover the step-up rules, the setup script (against a mock of Auth0) and the external user store. All pass.
+
+**Not tested yet**
+- Step-up with a physical security key
+- Both bonus items, end to end
+
+## Run it yourself
+
+You need Node 22.5 or later and a free Auth0 tenant.
+
+1. Install the packages and create your settings file:
+
+   ```bash
+   npm install
+   cp tenant/.env.example tenant/.env
+   ```
+
+2. Add your Auth0 domain and credentials to `tenant/.env`. The file lists the permissions needed.
+3. Configure the tenant. It's safe to run this more than once:
+
+   ```bash
+   npm run setup:tenant
+   ```
+
+4. Start each app in its own terminal:
+
+   ```bash
+   npm run baseline
+   npm run sensitive
+   ```
+
+5. Open http://localhost:3000 (Baseline App) and http://localhost:3001 (Sensitive App).
+
+To run the tests, use `npm test`.
+
+## Where to find things
+
+| Looking for | Go to |
 |---|---|
-| Syntax check of all scripts (`npm run check`) | ✅ |
-| `npm test`: 27 tests | ✅ all pass |
-| ↳ Action decision logic (6) | ✅ |
-| ↳ Native step-up predicate + Action constants in sync (6) | ✅ |
-| ↳ `setup.mjs` end to end against a **mock** Management API: default / external / external-import modes, idempotency, binding preservation, https enforcement, rate-limit retry, missing scope (7) | ✅ (validates my script's logic, **not** Auth0's real schema) |
-| ↳ Real custom-DB script files against the real user-store API (8) | ✅ |
-| Web apps boot; unauthenticated `/transfer` serves nothing and starts a login | ✅ (dummy issuer) |
-| `setup:tenant` against a real tenant (default user store) | ✅ runs clean, settings read back and checked |
-| Password login, passkey login, SSO in both directions and step-up with OTP on a real tenant | ✅ run by hand (Safari, macOS) |
-| Failure paths on a real tenant: expired step-up re-challenges (opening the page and submitting the form), wrong OTP refused, direct URL to `/transfer` challenged, Action unbound → app refuses (403) | ✅ run by hand |
-| Step-up with Touch ID (WebAuthn device biometrics) on a real tenant | ✅ run by hand. Auth0 never offered enrollment by itself, so I enrolled it with a temporary Action (`challengeWith` OTP, then `enrollWith` `webauthn-platform`), after turning on "Customize MFA Factors using Actions". That Action is not part of this repo |
-| Step-up with a hardware security key on a real tenant | ⬜ **not yet run** |
-| Custom DB connection on a real tenant via tunnel; MFA step-up for an external user | ⬜ **not yet run** |
-| Native app on a simulator/device (JSX not compiled or run here) | ⬜ **not yet run** |
-
-Management API field names for passkey options (`passkey_options.challenge_ui`, `progressive_enrollment_enabled`, `local_enrollment_enabled`) come from Terraform/Management API discussions, not a published schema page; the real tenant accepted them and returned the same values when read back. The React Native SDK's `authorize` signature differs between major versions, so the app passes `customScheme` in both positions. That part is still unconfirmed.
-
-## Bonus items
-
-Code written for both. Neither has been run on a device or real tenant yet (see Verification status).
-
-### Bonus A: Native step-up app (`apps/native`)
-React Native (Expo) app using `react-native-auth0`: Authorization Code + **PKCE** in the **system browser**, no client secret. The gated operation is **"Approve $250 payment"**. The app decodes the ID token, applies the same rule as the web app (`amr` has `mfa` **and** `last_mfa_at` is fresh; `apps/native/stepUp.js`, unit-tested), and if not satisfied sends a new `authorize` with `acr_values`. The Auth0 side (Action, factors) is reused unchanged. It does not share SSO with the web apps (a separate system-browser session), which the brief allows.
-- **Known limit:** the check is a UX gate. The authoritative check for a money-moving call must be on the API (token carrying the MFA assurance). Not built.
-- Needs a development build (native module), not Expo Go. Custom URL scheme for the callback; production should use universal/app links.
-
-### Bonus B: External user store (`user-store/`, `tenant/custom-db/`)
-Users live in a store I control (SQLite via `node:sqlite`, scrypt hashes) behind a small authenticated API. Auth0 reaches it through **Custom Database** scripts (`login`, `get_user`, plus `create`, `verify`, `change_password`, `delete` when import is off). `USER_STORE` in `tenant/.env` selects the mode:
-
-| Mode | Users stored | Passkeys |
-|---|---|---|
-| `default` | Auth0 | yes |
-| `external` (import off) | **only my store** | **no**: Auth0 requires import mode (or no custom DB) for passkeys |
-| `external-import` (lazy migration) | my store, plus a copy in Auth0 after first login | yes |
-
-The tension is the finding: "no user data in Auth0" and "passkeys" can't both hold with a custom database. Which one wins is a product decision, so I built both and documented it. In the external modes the setup script removes the apps from the default connection so there is no back door. Auth0's cloud must reach the store, so the demo uses an https tunnel.
-
-### Why this design for the bonuses
-Both reuse the core mechanism instead of building parallel ones: the native app is the same step-up protocol with a different client; the store plugs in under the same connection abstraction, so the Action, factors and apps don't change.
-
+| The step-up rule in Auth0 | `tenant/step-up-mfa.action.js` |
+| The check inside the app | `apps/sensitive/server.js` |
+| The Auth0 tenant configuration | `tenant/setup.mjs` |
+| Build steps, Dashboard steps and technical notes | [`docs/BUILD_GUIDE.md`](docs/BUILD_GUIDE.md) |
