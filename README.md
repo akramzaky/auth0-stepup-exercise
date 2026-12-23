@@ -21,6 +21,21 @@ Two web apps share one login. Users sign in once with a **passkey or a password*
 3. They click **Transfer funds**. Auth0 asks for a second factor, but not for their password or passkey again.
 4. They can make transfers for the next 5 minutes (the default, set in one place). After that, they're asked again.
 
+**What happens at step 3:** Auth0 asks for the second factor, and the app decides whether to allow the transfer.
+
+```mermaid
+flowchart TD
+    A["User clicks Transfer funds"] --> B{{"App: recent second factor?"}}
+    B -- Yes --> F["Transfer page opens"]
+    B -- No --> C["Auth0 asks for a second factor"]
+    C --> D["Auth0 returns signed proof, with the time"]
+    D --> E{{"App: is the proof valid and recent?"}}
+    E -- Yes --> F
+    E -- No --> G["Transfer refused"]
+```
+
+The app checks again when the transfer is submitted. If the proof has expired by then, the user goes back to Auth0.
+
 ## Key decisions
 
 ### 1. Ask for a second factor only when it matters
