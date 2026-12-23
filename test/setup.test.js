@@ -149,6 +149,26 @@ test('external-import mode: only login+get_user scripts, import ON, passkey ON',
   });
 });
 
+test('switching back to default: apps leave the external connection and return to the default one', async () => {
+  await withMock(async (m, origin) => {
+    const a = await runSetup(origin, { USER_STORE: 'external', USER_STORE_PUBLIC_URL: 'https://store.example.com', USER_STORE_API_KEY: 'k'.repeat(40) });
+    assert.equal(a.status, 0, a.stderr + a.stdout);
+    const b = await runSetup(origin);
+    assert.equal(b.status, 0, b.stderr + b.stdout);
+    assert.deepEqual(m.db.conns.find((c) => c.name === 'External-Users').enabled_clients, []);
+    assert.equal(m.db.conns[0].enabled_clients.length, 4);
+  });
+});
+
+test('external mode without a store URL changes nothing', async () => {
+  await withMock(async (m, origin) => {
+    const r = await runSetup(origin, { USER_STORE: 'external', USER_STORE_PUBLIC_URL: '', USER_STORE_API_KEY: 'k'.repeat(40) });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /USER_STORE_PUBLIC_URL/);
+    assert.deepEqual(m.calls, []);
+  });
+});
+
 test('external mode refuses a non-https store URL', async () => {
   await withMock(async (_m, origin) => {
     const r = await runSetup(origin, { USER_STORE: 'external', USER_STORE_PUBLIC_URL: 'http://localhost:4000', USER_STORE_API_KEY: 'k'.repeat(40) });

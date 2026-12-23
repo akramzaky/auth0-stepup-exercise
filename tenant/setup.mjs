@@ -241,10 +241,25 @@ async function configureDefaultConnection(clientIds, active) {
   }
 }
 
-// Bonus B: custom database connection backed by user-store/ (see tenant/custom-db/*.js).
-async function configureExternalConnection(clientIds, importMode) {
+// Stop before changing anything if the external store settings are wrong. Otherwise the apps
+// would already be off the default connection, and nobody could sign in.
+function checkExternalSettings() {
+  if (!['external', 'external-import'].includes(USER_STORE)) die('USER_STORE must be default, external or external-import');
   if (!USER_STORE_PUBLIC_URL || !USER_STORE_API_KEY) die('USER_STORE_PUBLIC_URL and USER_STORE_API_KEY are required when USER_STORE != default');
   if (!USER_STORE_PUBLIC_URL.startsWith('https://')) die('USER_STORE_PUBLIC_URL must be https:// (Auth0 scripts run in the cloud; use a tunnel for local dev)');
+}
+
+// Back to the default store: take the apps off the external connection if one was created,
+// so only one user store is ever active.
+async function disableExternalConnection(clientIds) {
+  const existing = (await api('GET', `/connections?strategy=auth0&name=${encodeURIComponent(EXTERNAL_CONNECTION_NAME)}`))?.[0];
+  if (!existing) return;
+  await setConnectionClients(existing.id, clientIds, false);
+  log(`Connection "${EXTERNAL_CONNECTION_NAME}": apps disabled (default store in use)`);
+}
+
+// Bonus B: custom database connection backed by user-store/ (see tenant/custom-db/*.js).
+async function configureExternalConnection(clientIds, importMode) {
   const read = (f) => readFileSync(join(here, 'custom-db', f), 'utf8');
   const customScripts = { login: read('login.js'), get_user: read('get_user.js') };
   if (!importMode) {
@@ -376,6 +391,7 @@ function writeAppEnv(dir, { client_id, client_secret }, baseUrl, otherUrl, port,
 
 // ---- main --------------------------------------------------------------------------
 try {
+  if (EXTERNAL) checkExternalSettings();
   await configurePrompts();
   const baseline = await upsertClient('Baseline App', BASELINE_URL);
   const sensitive = await upsertClient('Sensitive App', SENSITIVE_URL);
@@ -383,11 +399,11 @@ try {
   const clientIds = [baseline.client_id, sensitive.client_id, ...(native ? [native.client_id] : [])];
 
   if (EXTERNAL) {
-    if (!['external', 'external-import'].includes(USER_STORE)) die('USER_STORE must be default, external or external-import');
     await configureDefaultConnection(clientIds, false);
     await configureExternalConnection(clientIds, USER_STORE === 'external-import');
   } else {
     await configureDefaultConnection(clientIds, true);
+    await disableExternalConnection(clientIds);
   }
 
   await configureMfa();
