@@ -46,7 +46,9 @@ function mockAuth0() {
     // Real Auth0 rejects this retired field; the mock must too.
     if ('enabled_clients' in q.body) return r.status(400).json({ errorCode: 'invalid_body', message: 'Additional properties not allowed: enabled_clients' });
     const c = db.conns.find((x) => x.id === q.params.id); Object.assign(c, q.body); r.json(c); });
-  app.post('/api/v2/connections', (q, r) => { const c = { id: `con_${++n}`, ...q.body }; db.conns.push(c); r.json(c); });
+  app.post('/api/v2/connections', (q, r) => {
+    if (db.denyCreateConnection) return r.status(403).json({ errorCode: 'insufficient_scope', message: 'Insufficient scope, expected any of: create:connections' });
+    const c = { id: `con_${++n}`, ...q.body }; db.conns.push(c); r.json(c); });
   app.put('/api/v2/guardian/factors/:name', (q, r) => { db.factors[q.params.name] = q.body.enabled; r.json(q.body); });
   app.put('/api/v2/guardian/policies', (q, r) => { db.policies = q.body; r.json(q.body); });
   app.get('/api/v2/actions/actions', (q, r) => r.json({ actions: db.actions.filter((a) => a.name === q.query.actionName) }));
@@ -156,6 +158,17 @@ test('switching back to default: apps leave the external connection and return t
     const b = await runSetup(origin);
     assert.equal(b.status, 0, b.stderr + b.stdout);
     assert.deepEqual(m.db.conns.find((c) => c.name === 'External-Users').enabled_clients, []);
+    assert.equal(m.db.conns[0].enabled_clients.length, 4);
+  });
+});
+
+test('external connection cannot be created: apps keep the default connection', async () => {
+  await withMock(async (m, origin) => {
+    const a = await runSetup(origin); assert.equal(a.status, 0, a.stderr);
+    m.db.denyCreateConnection = true;
+    const b = await runSetup(origin, { USER_STORE: 'external', USER_STORE_PUBLIC_URL: 'https://store.example.com', USER_STORE_API_KEY: 'k'.repeat(40) });
+    assert.notEqual(b.status, 0);
+    assert.match(b.stderr, /create:connections/);
     assert.equal(m.db.conns[0].enabled_clients.length, 4);
   });
 });

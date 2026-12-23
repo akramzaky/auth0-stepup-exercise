@@ -399,8 +399,9 @@ try {
   const clientIds = [baseline.client_id, sensitive.client_id, ...(native ? [native.client_id] : [])];
 
   if (EXTERNAL) {
-    await configureDefaultConnection(clientIds, false);
+    // External first: if this fails, the apps still have the default connection to sign in with.
     await configureExternalConnection(clientIds, USER_STORE === 'external-import');
+    await configureDefaultConnection(clientIds, false);
   } else {
     await configureDefaultConnection(clientIds, true);
     await disableExternalConnection(clientIds);
