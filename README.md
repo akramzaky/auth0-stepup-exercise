@@ -10,7 +10,7 @@ Two web apps share one login. Users sign in once with a **passkey or a password*
 | Single sign-on (SSO) between the two apps | ✅ Works in both directions |
 | Step-up for one sensitive operation, no email factor | ✅ Works with an authenticator app and with Touch ID |
 | Bonus A: native app | 🟡 Code written, not run on a device |
-| Bonus B: external user store | 🟡 Code written, not run on a real tenant |
+| Bonus B: external user store | ✅ Password mode works on a real tenant. Passkey mode is written, not run |
 
 **The sensitive operation is "Transfer funds".** I chose it because everyone understands why you should prove it's you before money moves. The transfer is simulated.
 
@@ -97,10 +97,13 @@ The app checks again when the transfer is submitted. If the proof has expired by
 
 ## Bonus items
 
-I wrote code for both and tested parts of it automatically. **I haven't run either one end to end.**
+**B works on a real tenant in its main mode. A is written but hasn't been run on a device.**
 
 - **A. Native app** (`apps/native`): a React Native app that asks for step-up before "Approve $250 payment". It uses the same Auth0 Action as the web apps.
-- **B. External user store** (`user-store`, `tenant/custom-db`): keeps users in a database I control and connects it to Auth0. One mode stores users only in my database, without passkeys. The other supports passkeys, but Auth0 keeps a copy of each user.
+- **B. External user store** (`user-store`, `tenant/custom-db`): keeps users in a database I control. Auth0 still runs the login page and MFA, but asks my database to check each password. Neither app needed a code change.
+  - **Password mode (tested):** my database checks the password at every sign-in. Auth0 keeps a basic user record, but not the password. Passkeys aren't available.
+  - **Passkey mode (not run):** Auth0 imports the user at first sign-in, including a password hash, so passkeys can work.
+  - **The product question:** which matters more to the customer, keeping credentials in their own database or offering passkeys?
 
 ## Where and how I used AI tools
 
@@ -108,7 +111,7 @@ I used Claude (Claude Code) throughout this exercise.
 
 - **What AI did:** It wrote the first draft of the apps, the Auth0 Action, the setup script, the tests and the docs, including this README. It also helped me diagnose errors, wrote most of the fixes, and explained the concepts as I went.
 - **What I did:** I created and configured the Auth0 tenant, ran the setup, and tested the flows by hand. With AI's guidance, I also changed the Sensitive App so users only see their own transfers, and checked it with two accounts.
-- **What real testing caught:** The automated tests passed, but the real tenant showed two problems they had missed. The setup script needed two more permissions, and Auth0 signed tokens with a different method (HS256) from the one the app expected (RS256). Both are fixed.
+- **What real testing caught:** The automated tests passed, but the real tenant showed two problems they had missed. The setup script needed two more permissions, and Auth0 signed tokens with a different method (HS256) from the one the app expected (RS256). Both are fixed. Later, running Bonus B corrected my assumption that Auth0 would keep no record of an external user.
 
 ## What was tested
 
@@ -117,13 +120,14 @@ I used Claude (Claude Code) throughout this exercise.
 - Step-up with an authenticator app and with Touch ID
 - An expired step-up, a wrong code, and opening the transfer link directly: each one was challenged or refused
 - Auth0 Action removed: the app refused the transfer
+- Users in my own database (Bonus B, password mode): login, a refused wrong password, SSO, and step-up with an authenticator app
 
 **Automatically**
-- 27 tests cover the step-up rules, the setup script (against a mock of Auth0) and the external user store. All pass.
+- 30 tests cover the step-up rules, the setup script (against a mock of Auth0) and the external user store. All pass.
 
 **Not tested yet**
 - Step-up with a physical security key
-- Both bonus items, end to end
+- Bonus A on a device, and Bonus B's passkey mode
 
 ## Run it yourself
 

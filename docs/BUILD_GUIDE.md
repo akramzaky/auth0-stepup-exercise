@@ -178,12 +178,12 @@ Decisions worth being able to defend:
 1. **Pick the integration mechanism.** Options: (a) Custom Database connection with scripts that call your store, (b) lazy migration (custom DB with *import* on), (c) bulk import into Auth0, (d) federate to your own OIDC IdP as an enterprise connection. For "users stored outside Auth0 and Auth0 still does the login UI and MFA", (a)/(b) fit; (d) moves authentication itself out of Auth0.
 2. **Discover the constraint:** Auth0's passkey docs list *"disable your own database, or enable user import"* as a prerequisite. So:
 
-| Mode | Where the user record lives | Passwords | Passkeys |
+| Mode | Where the user lives | Passwords | Passkeys |
 |---|---|---|---|
-| `external` (import OFF) | **Only your store** | Verified by your store on every login | ❌ not available |
-| `external-import` (import ON) | Your store, **plus a copy in Auth0** after first login | Verified by your store until migrated | ✅ |
+| `external` (import OFF) | Your store. Auth0 creates **a basic user record** at first login (needed for MFA), without a password hash | Verified by your store on every login | ❌ not available |
+| `external-import` (import ON) | Your store, **plus a copy in Auth0 with a password hash** after first login | Verified by your store until migrated | ✅ |
 
-   That's the honest answer to "which one did you pick": the pure-external mode is the literal bonus, but it can't meet the passkey requirement; import mode meets both but puts a profile copy in Auth0. A product team would want to see that tension named.
+   That's the honest answer to "which one did you pick": the pure-external mode is the literal bonus, but it can't meet the passkey requirement; import mode meets both but puts the credentials in Auth0 too. A product team would want to see that tension named.
 3. **Build the store** (`user-store/`): a small Express API over SQLite (`node:sqlite`), scrypt password hashing, shared-secret auth. Endpoints: find, create, authenticate, change-password, verify-email, delete.
 4. **Write the Auth0 scripts** (`tenant/custom-db/*.js`): `login`, `get_user` (and `create`, `verify`, `change_password`, `delete` when import is off). Two rules: **`login` and `get_user` must return the same `user_id`** or you get duplicates, and `get_user` returns `null` (not an error) for "no such user".
 5. **Make it reachable.** Auth0 scripts run in Auth0's cloud, so `localhost` won't work. Use a tunnel for the demo:
@@ -194,8 +194,8 @@ Decisions worth being able to defend:
    npm run store:seed -- demo@example.com 'A-long-passw0rd!' 'Demo User'
    ```
 6. **Point the tenant at it:** in `tenant/.env` set `USER_STORE=external` (or `external-import`), `USER_STORE_PUBLIC_URL=https://xxxx…`, `USER_STORE_API_KEY=…`, then `npm run setup:tenant`. This creates the `External-Users` connection, enables the apps on it, and **removes** them from the default connection so there's no back door.
-7. **Prove it:** log in as `demo@example.com` → success. Change the password in the store (`/users/change-password`) → old password now fails. Dashboard → Users: in `external` mode, the user does **not** appear (nothing is stored in Auth0); in `external-import` mode the user appears after first login.
-8. **Step-up still works.** MFA enrollments are keyed to the Auth0 user id, so OTP/WebAuthn step-up applies to external users as well. (Confirm live on your tenant; I tested the scripts and store, not this interaction.)
+7. **Prove it:** log in as `demo@example.com` → success. Change the password in the store (`/users/change-password`) → old password now fails. Dashboard → Users: the user appears after first login in both modes, on the `External-Users` connection. An earlier version of this guide said nothing is stored in Auth0 in `external` mode; running it on a real tenant showed that was wrong. **To switch back,** set `USER_STORE=default` and run setup again: it takes the apps off `External-Users`.
+8. **Step-up still works.** MFA enrollments are keyed to the Auth0 user id, so OTP/WebAuthn step-up applies to external users as well. (Confirmed on a real tenant with an authenticator app, in `external` mode.)
 
 `npm test` runs the real script files against the real store API (happy path, duplicates, wrong password, unknown user, null-on-missing, change password, verify, delete, wrong API key).
 
@@ -266,13 +266,13 @@ api.authentication.enrollWith({ type: 'webauthn-platform' }); // then add Touch 
 
 The temporary Action was removed afterwards and is not part of this repo.
 
-**What the 27 automated tests cover**
+**What the 30 automated tests cover**
 
 | Area | Tests |
 |---|---|
 | Action decision logic | 6 |
 | Native step-up check, and constants in sync with the Action | 6 |
-| `setup.mjs` against a **mock** Management API: user store modes, re-runs, keeping other Actions bound, https enforcement, rate-limit retry, missing scope | 7 |
+| `setup.mjs` against a **mock** Management API: user store modes, re-runs, keeping other Actions bound, https enforcement, switching back, failing safely, rate-limit retry, missing scope | 10 |
 | Custom database scripts against the real user-store API | 8 |
 
 The mock checks the script's own logic, not Auth0's real schema. The default setup was also run on a real tenant, and its settings were read back and checked.
