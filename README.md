@@ -17,8 +17,8 @@ Two web apps share one login. Users sign in once with a **passkey or a password*
 ## How it works for the user
 
 1. They sign in to the **Baseline App** with a passkey or a password.
-2. They open the **Sensitive App** and are already signed in.
-3. They click **Transfer funds**. Auth0 asks for a second factor, but not for their password or passkey again.
+2. They open the **Sensitive App** and click **Log in**. They don't need their passkey or password again.
+3. They click **Transfer funds**. Auth0 asks for a second factor only.
 4. They can make transfers for the next 5 minutes (the default, set in one place). After that, they're asked again.
 
 **What happens at step 3:** Auth0 asks for the second factor, and the app decides whether to allow the transfer.
@@ -114,9 +114,9 @@ More technical gaps are listed in the [build guide](docs/BUILD_GUIDE.md#14-techn
 
 - **A. Native app** (`apps/native`): a React Native app that asks for step-up before "Approve $250 payment". It uses the same Auth0 Action as the web apps.
 - **B. External user store** (`user-store`, `tenant/custom-db`): keeps users in a database I control. Auth0 still runs the login page and MFA, but asks my database to check each password. The password still passes through Auth0 on its way. Neither app needed a code change.
-  - **Password mode (tested):** my database checks the password at every sign-in. Auth0 creates a basic user record, which I saw in the Dashboard. Its docs say it doesn't store the password. Passkeys aren't available in this mode.
-  - **Passkey mode (not run):** Auth0 imports the user at first sign-in, including a password hash. Its docs list this as a requirement for passkeys in the standard setup.
-  - **The product question:** which matters more to the customer, keeping credentials in their own database or offering passkeys?
+  - **Password mode (tested):** my database checks the password at every sign-in. Auth0 creates a basic user record, which I saw in the Dashboard. Auth0's docs say it doesn't store the password. Passkeys aren't available in this mode.
+  - **Passkey mode (not run):** Auth0 imports the user at first sign-in, including a password hash. In the standard setup, Auth0's docs require this import before passkeys can work.
+  - **The trade-off:** in the standard setup, a customer chooses between keeping credentials in their own database and offering passkeys. I'd start with what their data rules allow, then look at Auth0's Early Access option, which may remove the choice.
 
 ## Where and how I used AI tools
 
@@ -136,7 +136,8 @@ I used Claude (Claude Code) throughout this exercise.
 - Users in my own database (Bonus B, password mode): login, a refused wrong password, SSO, and step-up with an authenticator app
 
 **Automatically**
-- 30 tests cover the step-up rules, the setup script (against a mock of Auth0) and the external user store. All pass.
+- 30 tests cover the Auth0 Action, the native app's step-up check, the setup script (against a mock of Auth0) and the external user store. All pass.
+- The Sensitive App's own check has no automated test yet. I tested it by hand, as listed above.
 
 **Not tested yet**
 - Step-up with a physical security key
@@ -148,7 +149,7 @@ You need Node 22.5 or later and an Auth0 **test** tenant. The setup script chang
 
 I used a new tenant during its trial. Some features aren't in Auth0's free plan. For example, its pricing page lists custom databases (Bonus B) only from the Professional plan.
 
-1. Install the packages and create your settings file:
+1. Clone this repository. In its folder, install the packages and create your settings file:
 
    ```bash
    npm install
@@ -169,7 +170,8 @@ I used a new tenant during its trial. Some features aren't in Auth0's free plan.
    npm run sensitive
    ```
 
-5. Open http://localhost:3000 (Baseline App) and http://localhost:3001 (Sensitive App).
+5. Open http://localhost:3000 (Baseline App), click **Log in** and sign up as a new user.
+6. Open http://localhost:3001 (Sensitive App), click **Log in**, then **Transfer funds**. On localhost, Auth0 may also ask you to authorize the app. The first time, Auth0 asks you to set up a second factor, so have an authenticator app ready.
 
 To run the tests, use `npm test`.
 

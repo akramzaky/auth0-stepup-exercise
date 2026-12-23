@@ -99,7 +99,7 @@ Key choices in `apps/*/server.js`:
 - `auth0Logout:true`, so `/logout` ends the Auth0 session too.
 - **Distinct `session.name` per app.** Both run on `localhost`; cookies aren't port-scoped, so with the default name the apps would overwrite each other's session.
 
-**Prove SSO (R2):** log in on :3000, open :3001 → no login screen; `/account` shows you signed in. Check the browser network tab: `/authorize` returns a 302 straight to `/callback` with a `code`, no UI.
+**Prove SSO (R2):** log in on :3000, open :3001 and click **Log in** → no password or passkey prompt; `/account` shows you signed in. On `localhost`, Auth0 may show an "Authorize App" consent page the first time. After that, `/authorize` redirects straight to `/callback`.
 
 ## 7. Step 5: MFA factors and policy
 
@@ -161,7 +161,7 @@ These are the expected results. The [README](../README.md#what-was-tested) lists
 |---|---|---|
 | 1 | Password login at Baseline | No MFA prompt. `/profile` `amr` has no `mfa`. |
 | 2 | Passkey login at Baseline | Same. |
-| 3 | Open Sensitive App after #1 | No login prompt (SSO). |
+| 3 | Open Sensitive App after #1 and click Log in | No password or passkey prompt (SSO). |
 | 4 | `/transfer`, user has no MFA factor | Auth0 shows MFA enrollment, then back at `/transfer`. |
 | 5 | `/transfer`, user enrolled in OTP | OTP prompt, no password prompt. |
 | 6 | Same, enrolled WebAuthn | WebAuthn prompt. |
@@ -270,7 +270,7 @@ The temporary Action was removed afterwards and is not part of this repo.
 | `setup.mjs` against a **mock** Management API: user store modes, re-runs, keeping other Actions bound, https enforcement, switching back, failing safely, rate-limit retry, missing scope | 10 |
 | Custom database scripts against the real user-store API | 8 |
 
-The mock checks the script's own logic, not Auth0's real schema. The default setup was also run on a real tenant, and its settings were read back and checked.
+The Sensitive App's own `requireStepUp` check has no automated test; it was tested by hand. The mock checks the script's own logic, not Auth0's real schema. The default setup was also run on a real tenant, and its settings were read back and checked.
 
 **Still unconfirmed**
 
