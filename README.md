@@ -8,7 +8,7 @@ Two web apps on one Auth0 tenant. Users sign in with a **passkey or a password**
 | Login | passkey or password | passkey or password (SSO, no second prompt) |
 | Step-up | none | `/transfer` (GET and POST) |
 
-Bonuses **A (native step-up app)** and **B (external user store)** are both attempted; see below.
+The code for bonuses **A (native step-up app)** and **B (external user store)** is written, but neither has been run on a device or real tenant yet; see below.
 
 **Docs:** [`docs/BUILD_GUIDE.md`](docs/BUILD_GUIDE.md) (step-by-step build + approach)
 
@@ -89,17 +89,17 @@ I used Claude (Claude Code) throughout this exercise.
 | ↳ Real custom-DB script files against the real user-store API (8) | ✅ |
 | Web apps boot; unauthenticated `/transfer` serves nothing and starts a login | ✅ (dummy issuer) |
 | `setup:tenant` against a real tenant (default user store) | ✅ runs clean, settings read back and checked |
-| Password login, passkey login, SSO and step-up with OTP on a real tenant | ✅ run by hand (Safari, macOS) |
-| Failure paths on a real tenant: expired step-up re-challenges, wrong OTP refused, direct URL to `/transfer` challenged, Action unbound → app refuses (403) | ✅ run by hand |
+| Password login, passkey login, SSO in both directions and step-up with OTP on a real tenant | ✅ run by hand (Safari, macOS) |
+| Failure paths on a real tenant: expired step-up re-challenges (opening the page and submitting the form), wrong OTP refused, direct URL to `/transfer` challenged, Action unbound → app refuses (403) | ✅ run by hand |
 | Step-up with WebAuthn (security key / platform) on a real tenant | ⬜ **not yet run** |
 | Custom DB connection on a real tenant via tunnel; MFA step-up for an external user | ⬜ **not yet run** |
 | Native app on a simulator/device (JSX not compiled or run here) | ⬜ **not yet run** |
 
-Management API field names for passkey options (`passkey_options.challenge_ui`, `progressive_enrollment_enabled`, `local_enrollment_enabled`) come from Terraform/Management API discussions, not a published schema page. The React Native SDK's `authorize` signature differs between major versions, so the app passes `customScheme` in both positions. Confirm both live.
+Management API field names for passkey options (`passkey_options.challenge_ui`, `progressive_enrollment_enabled`, `local_enrollment_enabled`) come from Terraform/Management API discussions, not a published schema page; the real tenant accepted them and returned the same values when read back. The React Native SDK's `authorize` signature differs between major versions, so the app passes `customScheme` in both positions. That part is still unconfirmed.
 
 ## Bonus items
 
-Both attempted.
+Code written for both. Neither has been run on a device or real tenant yet (see Verification status).
 
 ### Bonus A: Native step-up app (`apps/native`)
 React Native (Expo) app using `react-native-auth0`: Authorization Code + **PKCE** in the **system browser**, no client secret. The gated operation is **"Approve $250 payment"**. The app decodes the ID token, applies the same rule as the web app (`amr` has `mfa` **and** `last_mfa_at` is fresh; `apps/native/stepUp.js`, unit-tested), and if not satisfied sends a new `authorize` with `acr_values`. The Auth0 side (Action, factors) is reused unchanged. It does not share SSO with the web apps (a separate system-browser session), which the brief allows.
