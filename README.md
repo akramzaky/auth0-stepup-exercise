@@ -118,6 +118,12 @@ More technical gaps are listed in the [build guide](docs/BUILD_GUIDE.md#14-techn
   - **Passkey mode (not run):** Auth0 imports the user at first sign-in, including a password hash. In the standard setup, Auth0's docs require this import before passkeys can work.
   - **The trade-off:** in the standard setup, a customer chooses between keeping credentials in their own database and offering passkeys. I'd start with what their data rules allow, then look at Auth0's Early Access option, which may remove the choice.
 
+**How I'd finish these**
+- **Native app:** run it on an iPhone simulator, then on a real phone, and repeat the web app's step-up tests.
+- **Passkey mode:** turn it on with a test user, create a passkey and sign in with it. Then compare it with the Early Access option.
+
+I stopped here to put the time into testing the main exercise and Bonus B's password mode.
+
 ## Where and how I used AI tools
 
 I used Claude (Claude Code) throughout this exercise.
