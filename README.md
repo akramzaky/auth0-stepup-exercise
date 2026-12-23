@@ -91,7 +91,8 @@ I used Claude (Claude Code) throughout this exercise.
 | `setup:tenant` against a real tenant (default user store) | ✅ runs clean, settings read back and checked |
 | Password login, passkey login, SSO in both directions and step-up with OTP on a real tenant | ✅ run by hand (Safari, macOS) |
 | Failure paths on a real tenant: expired step-up re-challenges (opening the page and submitting the form), wrong OTP refused, direct URL to `/transfer` challenged, Action unbound → app refuses (403) | ✅ run by hand |
-| Step-up with WebAuthn (security key / platform) on a real tenant | ⬜ **not yet run** |
+| Step-up with Touch ID (WebAuthn device biometrics) on a real tenant | ✅ run by hand. Auth0 never offered enrollment by itself, so I enrolled it with a temporary Action (`challengeWith` OTP, then `enrollWith` `webauthn-platform`), after turning on "Customize MFA Factors using Actions". That Action is not part of this repo |
+| Step-up with a hardware security key on a real tenant | ⬜ **not yet run** |
 | Custom DB connection on a real tenant via tunnel; MFA step-up for an external user | ⬜ **not yet run** |
 | Native app on a simulator/device (JSX not compiled or run here) | ⬜ **not yet run** |
 
