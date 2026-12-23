@@ -67,7 +67,14 @@ function runSetup(origin, extraEnv = {}) {
   // Must be async: the mock API lives in this process, so a blocking spawn would deadlock.
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [path.join(__dirname, '../tenant/setup.mjs')], {
-      env: { PATH: process.env.PATH, AUTH0_DOMAIN: 'mock.auth0.test', AUTH0_MGMT_TOKEN: 'tok', AUTH0_API_ORIGIN: origin, SETUP_OUTPUT_ROOT: out, ...extraEnv },
+      env: {
+        PATH: process.env.PATH, AUTH0_DOMAIN: 'mock.auth0.test', AUTH0_MGMT_TOKEN: 'tok', AUTH0_API_ORIGIN: origin, SETUP_OUTPUT_ROOT: out,
+        // Set explicitly so a developer's own tenant/.env can't change the results.
+        BASELINE_URL: 'http://localhost:3000', SENSITIVE_URL: 'http://localhost:3001',
+        DB_CONNECTION_NAME: 'Username-Password-Authentication',
+        STEP_UP_MAX_AGE_SECONDS: '300', USER_STORE: 'default', INCLUDE_NATIVE: 'true',
+        ...extraEnv,
+      },
     });
     let stdout = '', stderr = '';
     child.stdout.on('data', (d) => (stdout += d));
