@@ -53,7 +53,7 @@ The app checks again when the transfer is submitted. If the proof has expired by
 ### 3. If anything is unclear, refuse
 - **Chose:** the app checks the signed token itself, both when the page opens and when the transfer is submitted.
 - **Instead of:** trusting that the user came back from Auth0.
-- **Why:** when I removed the Auth0 Action as a test, the app refused the transfer instead of letting it through.
+- **Why:** a setup mistake should stop a transfer, not let it through. I tested this by removing the Auth0 Action: the app refused the transfer.
 - **Trade-off:** if Auth0 is set up wrongly, real users are blocked too.
 
 ### 4. Treat a passkey as sign-in, not as step-up
@@ -64,15 +64,27 @@ The app checks again when the transfer is submitted. If the proof has expired by
 
 ### 5. Offer strong factors, with a fallback
 - **Chose:** authenticator app codes, Touch ID and security keys.
-- **Instead of:** SMS, push or email. The brief rules out email, and SMS is weaker and needs a phone provider.
+- **Instead of:** SMS, push or email. The brief rules out email, and SMS is weaker and needs a phone provider. Push needs a companion app, such as Auth0 Guardian.
 - **Why:** Touch ID and security keys resist phishing, and codes work on almost any phone.
 - **Trade-off:** the user picks the factor. For large payments, I'd have the policy choose.
 
 ## What building it taught me
 
-1. **Turning a factor on doesn't mean people will use it.** Touch ID was enabled, but Auth0 never offered it to me during testing. I had to trigger the setup with a temporary Action. If users aren't offered a factor, they can't adopt it.
+1. **Turning a factor on doesn't mean people will use it.** Auth0's docs say it offers Touch ID after a user completes another factor. I didn't see that offer in my tests, and I haven't found out why, so I triggered the setup with a temporary Action. If users aren't offered a factor, they can't adopt it.
 2. **"MFA happened" isn't enough.** For a sensitive operation, *when* it happened matters just as much.
-3. **Passkeys and a fully external user store conflict.** Auth0 needs a copy of the user before it can offer passkeys. Choosing between them is a product decision, not only a technical one.
+3. **Passkeys and an external user store need a deliberate choice.** In the standard setup, Auth0 offers passkeys only if it imports the user. Its docs also describe an Early Access option that doesn't import users, which I haven't tried.
+
+## Known limits
+
+This is an exercise, not production code. The gaps I'd raise first:
+
+- **One approval covers every transfer until it expires.** It isn't tied to a specific amount or recipient.
+- **A user with no second factor sets one up during the transfer.** Someone who has only stolen the password could register their own device at that point.
+- **The clock starts when Auth0 asks for the second factor,** not when the user finishes it.
+- **If the approval expires before the user clicks Send, the form is lost** and they have to fill it in again.
+- **Logging out of one app doesn't clear the other app's own session.**
+
+More technical gaps are listed in the [build guide](docs/BUILD_GUIDE.md#14-technical-notes).
 
 ## What I'd do for production
 
@@ -80,6 +92,7 @@ The app checks again when the transfer is submitted. If the proof has expired by
 - Tie each approval to one payment: this amount, to this person.
 - Enforce the check in the API that moves the money, not only in the web app.
 - Require a phishing-resistant factor for large transfers.
+- Verify people before they add their first second factor.
 
 **Next: user experience**
 - Offer second-factor setup before people need it, not in the middle of a payment.
@@ -100,9 +113,9 @@ The app checks again when the transfer is submitted. If the proof has expired by
 **B works on a real tenant in its main mode. A is written but hasn't been run on a device.**
 
 - **A. Native app** (`apps/native`): a React Native app that asks for step-up before "Approve $250 payment". It uses the same Auth0 Action as the web apps.
-- **B. External user store** (`user-store`, `tenant/custom-db`): keeps users in a database I control. Auth0 still runs the login page and MFA, but asks my database to check each password. Neither app needed a code change.
-  - **Password mode (tested):** my database checks the password at every sign-in. Auth0 keeps a basic user record, but not the password. Passkeys aren't available.
-  - **Passkey mode (not run):** Auth0 imports the user at first sign-in, including a password hash, so passkeys can work.
+- **B. External user store** (`user-store`, `tenant/custom-db`): keeps users in a database I control. Auth0 still runs the login page and MFA, but asks my database to check each password. The password still passes through Auth0 on its way. Neither app needed a code change.
+  - **Password mode (tested):** my database checks the password at every sign-in. Auth0 creates a basic user record, which I saw in the Dashboard. Its docs say it doesn't store the password. Passkeys aren't available in this mode.
+  - **Passkey mode (not run):** Auth0 imports the user at first sign-in, including a password hash. Its docs list this as a requirement for passkeys in the standard setup.
   - **The product question:** which matters more to the customer, keeping credentials in their own database or offering passkeys?
 
 ## Where and how I used AI tools
@@ -131,7 +144,9 @@ I used Claude (Claude Code) throughout this exercise.
 
 ## Run it yourself
 
-You need Node 22.5 or later and a free Auth0 tenant.
+You need Node 22.5 or later and an Auth0 **test** tenant. The setup script changes login and MFA settings for the whole tenant, so don't use one that real users depend on.
+
+I used a new tenant during its trial. Some features aren't in Auth0's free plan. For example, its pricing page lists custom databases (Bonus B) only from the Professional plan.
 
 1. Install the packages and create your settings file:
 
@@ -165,4 +180,6 @@ To run the tests, use `npm test`.
 | The step-up rule in Auth0 | `tenant/step-up-mfa.action.js` |
 | The check inside the app | `apps/sensitive/server.js` |
 | The Auth0 tenant configuration | `tenant/setup.mjs` |
+| The external user store (Bonus B) | `user-store/` and `tenant/custom-db/` |
+| The native app (Bonus A) | `apps/native/App.js` |
 | Build steps, Dashboard steps and technical notes | [`docs/BUILD_GUIDE.md`](docs/BUILD_GUIDE.md) |

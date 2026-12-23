@@ -18,10 +18,10 @@
  *   and writes apps/native/.env.
  * Bonus B (external user store): USER_STORE=default | external | external-import
  *   default          users live in Auth0's default store (passkeys work)
- *   external         custom DB connection, import OFF: users stay in YOUR store; password only
- *                    (Auth0 passkeys are not available without import mode)
- *   external-import  custom DB connection, import ON: lazy migration copies the profile into Auth0
- *                    on first login; passkeys work, but a copy of the profile now lives in Auth0
+ *   external         custom DB connection, import OFF: your store checks every password. Auth0 creates a
+ *                    basic user record. No passkeys here (they need import mode in the standard setup)
+ *   external-import  custom DB connection, import ON: lazy migration copies the user into Auth0 on
+ *                    first login, including a password hash. Allows passkeys. Not run on a real tenant
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -143,7 +143,7 @@ async function upsertClient(name, baseUrl) {
     app_type: 'regular_web',
     callbacks: [`${baseUrl}/callback`],
     allowed_logout_urls: [baseUrl],
-    web_origins: [baseUrl], // "Allowed Web Origins": needed for passkey/RP ID flows
+    web_origins: [baseUrl], // not needed by the redirect login used here; allows silent auth checks
     allowed_origins: [baseUrl],
     grant_types: ['authorization_code'],
     oidc_conformant: true,

@@ -1,5 +1,6 @@
 // The "data store you control" for Bonus B. SQLite via Node's built-in node:sqlite (Node >= 22.5).
-// Passwords are scrypt-hashed here; Auth0 never sees or stores a hash in the pure-external mode.
+// Passwords are scrypt-hashed here; in external mode Auth0 passes the password through to be
+// checked here.
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 

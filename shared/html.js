@@ -1,7 +1,7 @@
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/** Tiny shared page shell. Visual polish is explicitly not graded. */
+/** Tiny shared page shell, kept simple on purpose. */
 function layout({ appName, accent, user, nav = [], otherApp, body }) {
   const links = nav.map((n) => `<a href="${esc(n.href)}">${esc(n.label)}</a>`).join(' · ');
   const auth = user
